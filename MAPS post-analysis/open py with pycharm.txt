@@ -1,0 +1,47 @@
+> conda activate maps
+> cd /d C:\MAPS
+
+to create json files for your input figures, (assume the input path is "D:\Zhengyang\For MAPS\20260723_Shuwen\2026-10-27\input")
+
+>C:\Users\Bewersdorf_Lab>python "D:\Zhengyang\For MAPS\make_file_list.py" "D:\Zhengyang\For MAPS\20260723_Shuwen\2026-10-27\input"
+
+You will find the json file that is inclusive of all your figures: "D:\Zhengyang\For MAPS\20260723_Shuwen\2026-10-27\input\files.json"
+
+To run MAPS model to predict mitochondria in your figures,
+
+> set F=D:\Zhengyang\For MAPS\20260723_Shuwen\2026-10-27\input
+> set O=%F%\output_0.75
+
+> python -c "import os, json, time, tifffile; from MAPS.MitoTracker.predict.make_predictions import load_model_from_config, make_prediction, shorten_filename; mp=r'C:\Users\Bewersdorf_Lab\Downloads\drive-download-20261012T192802Z-1-001\HeLaEnsemble\AdditionalHBSSTraining\Results'; out=r'%O%'; files=json.load(open(r'%F%\files.json')); [[(print(time.ctime()[11:19], 'Run', r, e['file_name'], flush=True), tifffile.imwrite(o, make_prediction(img_path=os.path.join(e['input_file_path'], e['file_name']), model=m, model_yaml=os.path.join(mp, 'Run_'+str(r), 'args.yaml'), patch_size=[32,256,256], stride=[16,128,128], extract_channel=0, threshold_file=None, nhs_lower_threshold_quantile=0.0075).astype('uint8'), imagej=True, metadata={'axes':'ZYX'}, compression='zlib')) for e in files for o in [os.path.join(out, 'Run_'+str(r), shorten_filename(e['file_name']))] if not os.path.exists(o)] for r in range(1, 7) if os.makedirs(os.path.join(out, 'Run_'+str(r)), exist_ok=True) is None for m in [load_model_from_config(mp, 'Run', r)]]; print('prediction done', flush=True)"
+
+This will trim z slices at the both ends. To avoid that (as you may have insufficient slices), use:
+
+> python -c "import os, json, time, tifffile; import MAPS.MitoTracker.predict.make_predictions as mk; from MAPS.MitoTracker.utils.predict import predict_stack, add_mirrored_slices; mk.predict_stack = lambda img, model, **kw: predict_stack(add_mirrored_slices(img, 16), model, **kw); from MAPS.MitoTracker.predict.make_predictions import load_model_from_config, make_prediction, shorten_filename; mp=r'C:\Users\Bewersdorf_Lab\Downloads\drive-download-20261012T192802Z-1-001\HeLaEnsemble\AdditionalHBSSTraining\Results'; out=r'%O%'; files=json.load(open(r'%F%\files.json')); [[(print(time.ctime()[11:19], 'Run', r, e['file_name'], flush=True), tifffile.imwrite(o, make_prediction(img_path=os.path.join(e['input_file_path'], e['file_name']), model=m, model_yaml=os.path.join(mp, 'Run_'+str(r), 'args.yaml'), patch_size=[32,256,256], stride=[16,128,128], extract_channel=0, threshold_file=None, nhs_lower_threshold_quantile=0.0075).astype('uint8'), imagej=True, metadata={'axes':'ZYX'}, compression='zlib')) for e in files for o in [os.path.join(out, 'Run_'+str(r), shorten_filename(e['file_name']))] if not os.path.exists(o)] for r in range(1, 7) if os.makedirs(os.path.join(out, 'Run_'+str(r)), exist_ok=True) is None for m in [load_model_from_config(mp, 'Run', r)]]; print('prediction done', flush=True)"
+
+The preprocessing includes filtering out the darkest 0.75% signals to remove some noise, which seemingly works well. However, if no preprocessing were to be adopted, you would prefer:
+
+> python src/MAPS/MitoTracker/predict/make_predictions.py --files "D:\Zhengyang\For MAPS\20260723_Shuwen\2026-10-27\input\files.json" --model_path "C:\Users\Bewersdorf_Lab\Downloads\drive-download-20261012T192802Z-1-001\HeLaEnsemble\AdditionalHBSSTraining\Results" --output_path "D:\Zhengyang\For MAPS\output" --nhs_channel 0 --model_prefix Run --model_suffix 1 2 3 4 5 6 --patch_depth 32 --patch_width 256 --stride_depth 16 --stride_width 128
+
+RMEMEMBER TO CHANGE "--nhs_channel 0" based on the properties of your figures!
+If all the figures have only one channel (pan-staining channel) each, set extract_channel = none. 
+
+Majority vote:
+
+> python -c "from MAPS.MitoTracker.predict.majorityVote import process_runs; process_runs(r'%O%\Run_', r'%O%\MajorityVote')"
+
+Postprocess, this will remove small pieces that are most possible mis-segmented.
+
+> python -c "import os; from pathlib import Path; from MAPS.MitoTracker.predict.postprocess import process_file; src=r'%O%\MajorityVote'; dst=r'%O%\Postprocessed'; Path(dst).mkdir(exist_ok=True); [print(f) or process_file(f,src,dst,create_tmp_files=False) for f in sorted(os.listdir(src)) if f.endswith('.tif')]" > "%O%\postprocess_log.txt" 2>&1
+findstr /C:"Started" /C:"Removing" /C:"Removed" /C:"Finished" /C:"Error" "%O%\postprocess_log.txt"
+
+To localize the fluorescent dyes in a channel different from pan-staining, 
+
+layer=viewer.layers[0]
+
+layer.scale=(0.2479/14.8,0.1005/14.8,0.1005/14.8)
+
+layer.units="um"
+
+viewer.scale_bar.visible=True
+
+viewer.reset_view()
